@@ -1,0 +1,61 @@
+# ==============================================================================
+# Copyright (C) 2026 Titan Corporation. All rights reserved.
+# Author: Pham Thang (Titan Studio / Titan Corporation)
+# Product: Titan Suite / Titan Office Ecosystem
+# License: Titan Proprietary License. Unauthorized copying or distribution
+#          of this file, via any medium, is strictly prohibited.
+# Proprietary and confidential.
+# ==============================================================================
+
+name: Notify Telegram on GitHub Issue
+
+on:
+  issues:
+    types: [opened, reopened]
+  issue_comment:
+    types: [created]
+
+jobs:
+  telegram-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Telegram notification
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_USER: ${{ github.event.sender.login }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          ev = os.environ["EVENT_NAME"]
+          num = os.environ["ISSUE_NUM"]
+          title = os.environ["ISSUE_TITLE"]
+          user = os.environ["ISSUE_USER"]
+          url = os.environ["ISSUE_URL"]
+          body = (os.environ.get("COMMENT_BODY") or os.environ.get("ISSUE_BODY") or "").strip()
+          if len(body) > 500:
+              body = body[:500] + "..."
+          header = "🐞 BÁO LỖI MỚI (GitHub Issue)" if ev == "issues" else "💬 BÌNH LUẬN MỚI (GitHub Issue)"
+          text = f"{header} #{num}\nTiêu đề: {title}\nNgười gửi: @{user}\nLink: {url}"
+          if body:
+              text += f"\n\nNội dung:\n{body}"
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print(resp.status, resp.read().decode("utf-8"))
+          PY
